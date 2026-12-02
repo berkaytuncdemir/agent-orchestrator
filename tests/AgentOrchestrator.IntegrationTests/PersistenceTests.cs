@@ -1,3 +1,5 @@
+using AgentOrchestrator.Application.Common.Exceptions;
+using AgentOrchestrator.Application.Abstractions.Persistence;
 using AgentOrchestrator.Application.Workflows;
 using AgentOrchestrator.Domain.Entities;
 using AgentOrchestrator.Domain.Enums;
@@ -108,5 +110,38 @@ public sealed class PersistenceTests : IClassFixture<OrchestratorApiFactory>
 
         b.Fail("second", now);
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.ServiceProvider.GetRequiredService<AppDbContext>().SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task Unit_of_work_reports_concurrent_writers_as_an_application_conflict()
+    {
+        _ = _factory.Server;
+        var now = DateTime.UtcNow;
+        var run = WorkflowRun.Create(Guid.NewGuid(), "Two writers race through the unit of work.", LlmProviderKind.Mock, "mock-sim-1", ExecutionPolicy.Default, now, "owner-1");
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.WorkflowRuns.Add(run);
+            await context.SaveChangesAsync();
+        }
+
+        using var first = _factory.Services.CreateScope();
+        using var second = _factory.Services.CreateScope();
+        var a = await first.ServiceProvider.GetRequiredService<AppDbContext>().WorkflowRuns.SingleAsync(r => r.Id == run.Id);
+        var b = await second.ServiceProvider.GetRequiredService<AppDbContext>().WorkflowRuns.SingleAsync(r => r.Id == run.Id);
+        Assert.Equal("owner-1", b.CreatedBy);
+
+        a.Cancel("first", now);
+        await first.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken.None);
+
+        // The application layer sees its own exception type (mapped to 409), never EF Core's.
+        b.Fail("second", now);
+        var conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => second.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken.None));
+        Assert.IsType<DbUpdateConcurrencyException>(conflict.InnerException);
+
+        using var verify = _factory.Services.CreateScope();
+        var stored = await verify.ServiceProvider.GetRequiredService<AppDbContext>().WorkflowRuns.AsNoTracking().SingleAsync(r => r.Id == run.Id);
+        Assert.Equal(WorkflowStatus.Cancelled, stored.Status);
     }
 }
