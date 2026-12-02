@@ -1,6 +1,7 @@
 using AgentOrchestrator.Application.Abstractions.Llm;
 using AgentOrchestrator.Application.Abstractions.Messaging;
 using AgentOrchestrator.Application.Abstractions.Persistence;
+using AgentOrchestrator.Application.Abstractions.Security;
 using AgentOrchestrator.Application.Common.Exceptions;
 using AgentOrchestrator.Application.Configuration;
 using AgentOrchestrator.Application.Orchestration;
@@ -26,6 +27,7 @@ public sealed class WorkflowService : IWorkflowService
     private readonly ILlmProviderResolver _providers;
     private readonly IHumanApprovalGate _approvalGate;
     private readonly IWorkflowExecutionRegistry _executions;
+    private readonly ICurrentUser _currentUser;
     private readonly OrchestratorOptions _options;
     private readonly TimeProvider _time;
     private readonly ILogger<WorkflowService> _logger;
@@ -38,6 +40,7 @@ public sealed class WorkflowService : IWorkflowService
         ILlmProviderResolver providers,
         IHumanApprovalGate approvalGate,
         IWorkflowExecutionRegistry executions,
+        ICurrentUser currentUser,
         IOptions<OrchestratorOptions> options,
         TimeProvider time,
         ILogger<WorkflowService> logger)
@@ -50,6 +53,7 @@ public sealed class WorkflowService : IWorkflowService
         _providers = providers;
         _approvalGate = approvalGate;
         _executions = executions;
+        _currentUser = currentUser;
         _options = options.Value;
         _time = time;
         _logger = logger;
@@ -76,7 +80,8 @@ public sealed class WorkflowService : IWorkflowService
             effective,
             model,
             _options.ToPolicy(request.MaxRevisions, request.RequireApprovalForArchitecture),
-            Now);
+            Now,
+            _currentUser.UserId);
 
         if (effective != requested)
         {
@@ -150,6 +155,7 @@ public sealed class WorkflowService : IWorkflowService
         ThrowIfInvalid(request.Validate());
 
         var run = await LoadAsync(workflowRunId, cancellationToken).ConfigureAwait(false);
+        EnsureCanSteer(run);
         if (run.Status != WorkflowStatus.AwaitingApproval || run.PendingApprovalStepId != request.StepId)
         {
             throw new ConflictException($"Workflow '{workflowRunId}' is not waiting for approval of step '{request.StepId}'.");
@@ -176,19 +182,34 @@ public sealed class WorkflowService : IWorkflowService
         ArgumentNullException.ThrowIfNull(request);
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? "Kullanıcı tarafından iptal edildi." : request.Reason.Trim();
 
+        // Ownership is checked against the stored run before anything is signalled.
+        var run = await LoadAsync(workflowRunId, cancellationToken).ConfigureAwait(false);
+        EnsureCanSteer(run);
+
         if (_executions.TryCancel(workflowRunId, reason))
         {
             // The engine observes the token, cancels the run and publishes the change.
             return;
         }
 
-        var run = await LoadAsync(workflowRunId, cancellationToken).ConfigureAwait(false);
         if (!run.Cancel(reason, Now))
         {
             throw new ConflictException($"Workflow '{workflowRunId}' is already {run.Status}.");
         }
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (ConcurrencyConflictException) when (_executions.TryCancel(workflowRunId, reason))
+        {
+            // The worker picked the run up between our read and our write and saved first. The
+            // engine is registered now, so the cancellation is delivered through its token
+            // instead of overwriting the newer state (no lost update).
+            _logger.LogInformation("Workflow {WorkflowRunId} started concurrently; cancellation handed to the engine", workflowRunId);
+            return;
+        }
+
         await _dispatcher.DispatchAsync(run, cancellationToken).ConfigureAwait(false);
     }
 
@@ -241,6 +262,14 @@ public sealed class WorkflowService : IWorkflowService
     private async Task<WorkflowRun> LoadAsync(Guid workflowRunId, CancellationToken cancellationToken) =>
         await _repository.GetAsync(workflowRunId, cancellationToken).ConfigureAwait(false)
         ?? throw new NotFoundException("Workflow", workflowRunId);
+
+    private void EnsureCanSteer(WorkflowRun run)
+    {
+        if (!run.CanBeSteeredBy(_currentUser.UserId, _currentUser.IsAdministrator))
+        {
+            throw new ForbiddenException($"Only the owner of workflow '{run.Id}' or an administrator can steer it.");
+        }
+    }
 
     private static void ThrowIfInvalid(IReadOnlyDictionary<string, string[]> errors)
     {

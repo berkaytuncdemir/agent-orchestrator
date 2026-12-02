@@ -133,7 +133,7 @@ public sealed class WorkflowApiTests : IClassFixture<OrchestratorApiFactory>
     [Fact]
     public async Task Provider_keys_can_be_set_and_cleared_at_runtime()
     {
-        var client = _factory.CreateClient();
+        var client = _factory.CreateClientFor("test-admin", "Admin");
 
         var tooShort = await client.PutAsJsonAsync("/api/providers/OpenAI/api-key", new { apiKey = "abc" }, ApiClient.Json);
         Assert.Equal(HttpStatusCode.BadRequest, tooShort.StatusCode);
@@ -154,7 +154,7 @@ public sealed class WorkflowApiTests : IClassFixture<OrchestratorApiFactory>
     [Fact]
     public async Task Health_endpoint_reports_database_status()
     {
-        var response = await _factory.CreateClient().GetAsync("/health");
+        var response = await _factory.CreateAnonymousClient().GetAsync("/health");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("Healthy", await response.Content.ReadAsStringAsync());
     }

@@ -1,3 +1,4 @@
+using AgentOrchestrator.Application.Abstractions.Security;
 using AgentOrchestrator.Application.Agents;
 using AgentOrchestrator.Application.Configuration;
 using AgentOrchestrator.Application.Orchestration;
@@ -48,6 +49,9 @@ public static class DependencyInjection
         services.TryAddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
         services.TryAddScoped<IWorkflowEngine, WorkflowEngine>();
         services.TryAddScoped<IWorkflowService, WorkflowService>();
+
+        // Hosts that authenticate callers (the API) replace this with their own implementation.
+        services.TryAddSingleton<ICurrentUser>(AnonymousCurrentUser.Instance);
 
         return services;
     }

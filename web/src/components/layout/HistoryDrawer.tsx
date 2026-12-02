@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Clock, Coins, History, Inbox, Loader2, Search, X } from 'lucide-react';
+import { AlertTriangle, Clock, Coins, History, Inbox, Loader2, Search, UserRound, X } from 'lucide-react';
 import { api } from '../../api/client';
 import type { WorkflowStatus, WorkflowSummary } from '../../api/types';
 import { WORKFLOW_STATUS_META } from '../../lib/agents';
@@ -233,6 +233,12 @@ export function HistoryDrawer({ open, selectedId, version, onSelect, onClose }: 
                       <Clock className="h-2.5 w-2.5" aria-hidden />
                       {formatLatency(item.totalLatencyMs)}
                     </span>
+                    {item.createdBy && (
+                      <span className="ml-auto flex min-w-0 items-center gap-0.5" title={`Sahibi: ${item.createdBy}`}>
+                        <UserRound className="h-2.5 w-2.5 shrink-0" aria-hidden />
+                        <span className="truncate">{item.createdBy.replace(/^demo:/, '')}</span>
+                      </span>
+                    )}
                   </div>
                 </button>
               </li>

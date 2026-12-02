@@ -92,6 +92,8 @@ export interface WorkflowDetail {
   createdAtUtc: string;
   startedAtUtc: string | null;
   completedAtUtc: string | null;
+  /** Subject id of the user who started the run; null for runs created before authentication. */
+  createdBy: string | null;
 }
 
 export interface WorkflowSummary {
@@ -106,6 +108,7 @@ export interface WorkflowSummary {
   totalLatencyMs: number;
   createdAtUtc: string;
   completedAtUtc: string | null;
+  createdBy: string | null;
 }
 
 export interface PagedResult<T> {

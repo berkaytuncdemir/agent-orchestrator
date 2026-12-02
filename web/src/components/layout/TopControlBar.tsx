@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Clock, Coins, Cpu, Loader2, Menu, Play, Square, Workflow } from 'lucide-react';
 import {
   PROVIDERS,
@@ -28,6 +28,12 @@ interface TopControlBarProps {
   onResync: () => void;
   onStart: (goal: string, provider: LlmProviderKind) => Promise<boolean>;
   onCancel: () => Promise<void>;
+  /** False while nobody is signed in: starting a workflow needs an authenticated operator. */
+  canStart: boolean;
+  /** Why the signed-in user may not cancel the shown workflow; null when they may. */
+  steerLock: string | null;
+  /** Rendered at the end of the bar (the session indicator). */
+  sessionSlot?: ReactNode;
 }
 
 export function TopControlBar({
@@ -42,6 +48,9 @@ export function TopControlBar({
   onResync,
   onStart,
   onCancel,
+  canStart,
+  steerLock,
+  sessionSlot,
 }: TopControlBarProps) {
   const [goal, setGoal] = useState('');
   const [provider, setProvider] = useState<LlmProviderKind>('Mock');
@@ -158,13 +167,15 @@ export function TopControlBar({
 
         <button
           type="submit"
-          disabled={!goalValid || starting}
+          disabled={!goalValid || starting || !canStart}
           title={
-            goalValid
-              ? fallsBackToMock
-                ? `${provider} için API anahtarı yok; iş akışı Mock sağlayıcıyla çalışacak`
-                : 'İş akışını başlat'
-              : `Hedef ${MIN_GOAL_LENGTH}-${MAX_GOAL_LENGTH} karakter olmalı`
+            !canStart
+              ? 'İş akışı başlatmak için oturum açın'
+              : goalValid
+                ? fallsBackToMock
+                  ? `${provider} için API anahtarı yok; iş akışı Mock sağlayıcıyla çalışacak`
+                  : 'İş akışını başlat'
+                : `Hedef ${MIN_GOAL_LENGTH}-${MAX_GOAL_LENGTH} karakter olmalı`
           }
           className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 text-sm font-semibold text-sky-950 shadow-lg shadow-sky-500/20 hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-surface-700 disabled:text-slate-500 disabled:shadow-none"
         >
@@ -211,7 +222,8 @@ export function TopControlBar({
           <button
             type="button"
             onClick={() => void cancel()}
-            disabled={!running || cancelling}
+            disabled={!running || cancelling || steerLock !== null}
+            title={steerLock ?? 'İş akışını iptal et'}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-rose-300 ring-1 ring-inset ring-rose-500/40 hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:text-slate-600 disabled:ring-surface-600 disabled:hover:bg-transparent"
           >
             {cancelling ? (
@@ -223,6 +235,8 @@ export function TopControlBar({
           </button>
         </div>
       )}
+
+      {sessionSlot && <div className="ml-auto flex items-center">{sessionSlot}</div>}
     </header>
   );
 }

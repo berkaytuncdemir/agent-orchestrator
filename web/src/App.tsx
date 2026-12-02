@@ -12,6 +12,8 @@ import { HistoryDrawer } from './components/layout/HistoryDrawer';
 import { BottomDock } from './components/panels/BottomDock';
 import { useToasts } from './hooks/useToasts';
 import { useWorkflowHub } from './hooks/useWorkflowHub';
+import { session, useSession } from './auth/session';
+import { SessionIndicator } from './components/layout/SessionIndicator';
 
 const HASH_PREFIX = '#/workflows/';
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,8 +47,26 @@ export default function App() {
   const [deferredApprovalId, setDeferredApprovalId] = useState<string | null>(null);
   const [providers, setProviders] = useState<LlmProviderStatus[]>([]);
   const { toasts, push, dismiss } = useToasts();
-  const hub = useWorkflowHub(workflowId);
+  const auth = useSession();
+  const authKey = auth.status === 'signed-in' && auth.user ? `${auth.user.id}|${auth.user.role}` : null;
+  const hub = useWorkflowHub(workflowId, authKey);
   const { workflow, messages, trips } = hub.state;
+
+  useEffect(() => {
+    void session.initialize();
+  }, []);
+
+  // Mirrors the server rule: only the run's owner or an Admin may approve, revise, abort or cancel.
+  const decisionLock = useMemo((): string | null => {
+    const user = auth.user;
+    if (!user) {
+      return 'Karar vermek için oturum açın.';
+    }
+    if (!workflow || user.role === 'Admin' || workflow.createdBy === null || workflow.createdBy === user.id) {
+      return null;
+    }
+    return `Bu iş akışı ${workflow.createdBy} kullanıcısına ait. Yalnızca sahibi veya bir Admin karar verebilir.`;
+  }, [auth.user, workflow]);
 
   // Hash routing keeps the selected run across reloads and makes runs linkable.
   useEffect(() => {
@@ -184,6 +204,9 @@ export default function App() {
         onResync={hub.resync}
         onStart={startWorkflow}
         onCancel={cancelWorkflow}
+        canStart={auth.status === 'signed-in'}
+        steerLock={decisionLock}
+        sessionSlot={<SessionIndicator />}
       />
 
       <div className="flex min-h-0 flex-1">
@@ -227,6 +250,7 @@ export default function App() {
                   onClose={closeInspector}
                   onSelectStep={setSelectedStepId}
                   onDecision={submitDecision}
+                  decisionLock={decisionLock}
                 />
               )}
             </>
@@ -294,6 +318,7 @@ export default function App() {
           steps={workflow.steps}
           messages={messages}
           onDecision={submitDecision}
+          decisionLock={decisionLock}
           onDefer={deferApproval}
           onInspect={inspectFromApproval}
         />

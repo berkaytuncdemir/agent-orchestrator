@@ -12,6 +12,8 @@ interface ApprovalModalProps {
   steps: AgentStep[];
   messages: AgentMessage[];
   onDecision: DecisionHandler;
+  /** Explains why the signed-in user cannot decide; null when they can. */
+  decisionLock?: string | null;
   /** Hides the dialog without deciding; the run keeps waiting. */
   onDefer: () => void;
   onInspect: (stepId: string) => void;
@@ -21,7 +23,15 @@ interface ApprovalModalProps {
  * Human-in-the-loop checkpoint. The run is paused on the server until a decision arrives, so the
  * dialog shows exactly what is being approved: the agent's latest output and the Critic's verdict.
  */
-export function ApprovalModal({ step, steps, messages, onDecision, onDefer, onInspect }: ApprovalModalProps) {
+export function ApprovalModal({
+  step,
+  steps,
+  messages,
+  onDecision,
+  decisionLock = null,
+  onDefer,
+  onInspect,
+}: ApprovalModalProps) {
   const role = ROLE_META[step.role];
   const RoleIcon = role.icon;
 
@@ -125,7 +135,7 @@ export function ApprovalModal({ step, steps, messages, onDecision, onDefer, onIn
         </div>
 
         <footer className="border-t border-surface-700 bg-surface-900/60 px-6 py-4">
-          <DecisionControls stepId={step.id} onDecision={onDecision} autoFocus />
+          <DecisionControls stepId={step.id} onDecision={onDecision} lockedReason={decisionLock} autoFocus />
           <div className="mt-3 flex items-center justify-between text-[11px] text-slate-500">
             <span>Esc: sonra karar ver. Akış siz karar verene kadar bekler.</span>
             <button

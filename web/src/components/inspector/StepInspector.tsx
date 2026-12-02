@@ -15,6 +15,8 @@ interface StepInspectorProps {
   onClose: () => void;
   onSelectStep: (stepId: string) => void;
   onDecision: DecisionHandler;
+  /** Explains why the signed-in user cannot decide; null when they can. */
+  decisionLock?: string | null;
 }
 
 const SEVERITY_CLASS: Record<ReviewResult['issues'][number]['severity'], string> = {
@@ -103,7 +105,16 @@ function ReviewCard({ review }: { review: ReviewResult }) {
 }
 
 /** Right-hand drawer with everything known about one agent step. */
-export function StepInspector({ workflow, step, messages, trip, onClose, onSelectStep, onDecision }: StepInspectorProps) {
+export function StepInspector({
+  workflow,
+  step,
+  messages,
+  trip,
+  onClose,
+  onSelectStep,
+  onDecision,
+  decisionLock = null,
+}: StepInspectorProps) {
   const role = ROLE_META[step.role];
   const status = STEP_STATUS_META[step.status];
   const RoleIcon = role.icon;
@@ -217,7 +228,7 @@ export function StepInspector({ workflow, step, messages, trip, onClose, onSelec
                 <ShieldAlert className="h-4 w-4" aria-hidden />
                 Bu adım insan onayı bekliyor
               </div>
-              <DecisionControls key={step.id} stepId={step.id} onDecision={onDecision} />
+              <DecisionControls key={step.id} stepId={step.id} onDecision={onDecision} lockedReason={decisionLock} />
             </div>
           </div>
         )}

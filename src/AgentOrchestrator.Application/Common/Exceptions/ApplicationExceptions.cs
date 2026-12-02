@@ -45,6 +45,15 @@ public sealed class RequestValidationException : OrchestratorApplicationExceptio
     public IReadOnlyDictionary<string, string[]> Errors { get; }
 }
 
+/// <summary>Maps to HTTP 403: the caller is authenticated but may not act on this resource.</summary>
+public sealed class ForbiddenException : OrchestratorApplicationException
+{
+    public ForbiddenException(string message)
+        : base(message)
+    {
+    }
+}
+
 /// <summary>
 /// Maps to HTTP 409: another writer changed the aggregate first (optimistic concurrency token).
 /// Raised by the persistence adapter so the application never depends on EF Core types.

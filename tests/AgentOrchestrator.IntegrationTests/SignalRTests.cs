@@ -28,6 +28,7 @@ public sealed class SignalRTests : IClassFixture<OrchestratorApiFactory>
             .WithUrl(new Uri(_factory.Server.BaseAddress, "/hubs/workflows"), o =>
             {
                 o.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
+                o.AccessTokenProvider = () => Task.FromResult<string?>(_factory.IssueToken(OrchestratorApiFactory.DefaultUserId, "Operator"));
                 o.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
             })
             .Build();

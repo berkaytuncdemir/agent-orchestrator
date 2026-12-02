@@ -26,6 +26,8 @@ internal sealed class WorkflowRunConfiguration : IEntityTypeConfiguration<Workfl
         builder.Property(r => r.CreatedAtUtc);
         builder.Property(r => r.StartedAtUtc);
         builder.Property(r => r.CompletedAtUtc);
+        builder.Property(r => r.CreatedBy).HasMaxLength(WorkflowRun.MaxCreatedByLength);
+        builder.HasIndex(r => r.CreatedBy);
 
         // Incremented by every aggregate mutation: concurrent writers get a DbUpdateConcurrencyException.
         builder.Property(r => r.Version).IsConcurrencyToken();

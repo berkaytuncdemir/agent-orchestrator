@@ -30,7 +30,8 @@ public sealed record WorkflowSummaryDto(
     TokenUsageDto TotalUsage,
     long TotalLatencyMs,
     DateTime CreatedAtUtc,
-    DateTime? CompletedAtUtc);
+    DateTime? CompletedAtUtc,
+    string? CreatedBy);
 
 public sealed record WorkflowDetailDto(
     Guid Id,
@@ -49,7 +50,8 @@ public sealed record WorkflowDetailDto(
     long LastMessageSequence,
     DateTime CreatedAtUtc,
     DateTime? StartedAtUtc,
-    DateTime? CompletedAtUtc);
+    DateTime? CompletedAtUtc,
+    string? CreatedBy);
 
 public sealed record AgentStepDto(
     Guid Id,
@@ -130,7 +132,8 @@ public static class WorkflowMappings
             TokenUsageDto.From(run.TotalUsage),
             run.TotalLatencyMs,
             run.CreatedAtUtc,
-            run.CompletedAtUtc);
+            run.CompletedAtUtc,
+            run.CreatedBy);
     }
 
     public static WorkflowDetailDto ToDetailDto(this WorkflowRun run)
@@ -157,7 +160,8 @@ public static class WorkflowMappings
             run.LastMessageSequence,
             run.CreatedAtUtc,
             run.StartedAtUtc,
-            run.CompletedAtUtc);
+            run.CompletedAtUtc,
+            run.CreatedBy);
     }
 
     public static AgentStepDto ToDto(this AgentStep step)

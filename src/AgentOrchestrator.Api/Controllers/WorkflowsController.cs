@@ -2,12 +2,23 @@ using AgentOrchestrator.Application.Workflows;
 using AgentOrchestrator.Application.Workflows.Dtos;
 using AgentOrchestrator.Application.Workflows.Requests;
 using AgentOrchestrator.Domain.Enums;
+using AgentOrchestrator.Api.RateLimiting;
+using AgentOrchestrator.Api.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace AgentOrchestrator.Api.Controllers;
 
-/// <summary>Create, inspect, steer and cancel multi-agent workflows.</summary>
+/// <summary>
+/// Create, inspect, steer and cancel multi-agent workflows. Every endpoint needs an Operator or
+/// Admin; steering (approvals, cancel) is further limited to the workflow's owner or an Admin.
+/// </summary>
 [ApiController]
+[Authorize(Policy = AuthPolicies.Operator)]
+[EnableRateLimiting(RateLimitPolicies.Api)]
+[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+[ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
 [Route("api/workflows")]
 [Produces("application/json")]
 public sealed class WorkflowsController : ControllerBase
@@ -21,6 +32,7 @@ public sealed class WorkflowsController : ControllerBase
 
     /// <summary>Queues a new workflow for the given goal.</summary>
     [HttpPost]
+    [EnableRateLimiting(RateLimitPolicies.WorkflowCreate)]
     [ProducesResponseType<WorkflowDetailDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<WorkflowDetailDto>> Create([FromBody] CreateWorkflowRequest request, CancellationToken cancellationToken)
@@ -69,6 +81,7 @@ public sealed class WorkflowsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> SubmitApproval(Guid id, [FromBody] SubmitApprovalRequest request, CancellationToken cancellationToken)
     {
@@ -80,6 +93,7 @@ public sealed class WorkflowsController : ControllerBase
     [HttpPost("{id:guid}/cancel")]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Cancel(Guid id, [FromBody] CancelWorkflowRequest? request, CancellationToken cancellationToken)
     {

@@ -18,6 +18,7 @@ public sealed class WorkflowRun : AggregateRoot
     public const int MaxGoalLength = 4_000;
     public const int MaxPlanTasks = 12;
     public const int MaxModelLength = 100;
+    public const int MaxCreatedByLength = 200;
 
     private readonly List<AgentStep> _steps = new();
     private readonly List<AgentMessage> _messages = new();
@@ -37,9 +38,11 @@ public sealed class WorkflowRun : AggregateRoot
         LlmProviderKind provider,
         string model,
         ExecutionPolicy policy,
-        DateTime createdAtUtc)
+        DateTime createdAtUtc,
+        string? createdBy)
         : base(id)
     {
+        CreatedBy = createdBy;
         Goal = goal;
         Title = BuildTitle(goal);
         Provider = provider;
@@ -64,6 +67,12 @@ public sealed class WorkflowRun : AggregateRoot
     public ExecutionPolicy Policy { get; private set; }
 
     public DateTime CreatedAtUtc { get; private set; }
+
+    /// <summary>
+    /// Subject id of the user who started the run; <c>null</c> for runs created without an
+    /// authenticated caller. Only the owner or an administrator may steer the run.
+    /// </summary>
+    public string? CreatedBy { get; private set; }
 
     public DateTime? StartedAtUtc { get; private set; }
 
@@ -100,7 +109,8 @@ public sealed class WorkflowRun : AggregateRoot
         LlmProviderKind provider,
         string model,
         ExecutionPolicy policy,
-        DateTime nowUtc)
+        DateTime nowUtc,
+        string? createdBy = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         var normalizedGoal = Guard.NotNullOrWhiteSpace(goal, nameof(goal), MaxGoalLength);
@@ -120,13 +130,21 @@ public sealed class WorkflowRun : AggregateRoot
             provider,
             Guard.NotNullOrWhiteSpace(model, nameof(model), MaxModelLength),
             policy,
-            Guard.Utc(nowUtc, nameof(nowUtc)));
+            Guard.Utc(nowUtc, nameof(nowUtc)),
+            createdBy is null ? null : Guard.NotNullOrWhiteSpace(createdBy, nameof(createdBy), MaxCreatedByLength));
 
         run.Raise(new WorkflowCreatedDomainEvent(run.Id, run.Goal, run.Provider, run.Model, nowUtc));
         return run;
     }
 
     // ------------------------------------------------------------------ queries
+
+    /// <summary>
+    /// Whether <paramref name="userId"/> may steer this run (approve, revise, abort, cancel).
+    /// Runs without an owner can be steered by any authenticated caller.
+    /// </summary>
+    public bool CanBeSteeredBy(string? userId, bool isAdministrator) =>
+        isAdministrator || CreatedBy is null || (userId is not null && string.Equals(CreatedBy, userId, StringComparison.Ordinal));
 
     public AgentStep GetStep(Guid stepId) =>
         _steps.Find(s => s.Id == stepId)

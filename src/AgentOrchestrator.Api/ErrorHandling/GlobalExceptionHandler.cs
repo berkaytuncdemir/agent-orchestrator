@@ -40,6 +40,7 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
                 Detail = e.Message,
             },
             NotFoundException e => Problem(StatusCodes.Status404NotFound, "Resource not found", e.Message),
+            ForbiddenException e => Problem(StatusCodes.Status403Forbidden, "Forbidden", e.Message),
             ConflictException e => Problem(StatusCodes.Status409Conflict, "Conflict with current state", e.Message),
             ConcurrencyConflictException e => Problem(StatusCodes.Status409Conflict, "Concurrent modification", e.Message),
             InvalidStateTransitionException e => Problem(StatusCodes.Status409Conflict, "Invalid state transition", e.Message),

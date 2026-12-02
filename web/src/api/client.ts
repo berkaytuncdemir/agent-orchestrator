@@ -10,19 +10,37 @@ import type {
   WorkflowSummary,
 } from './types';
 
-/** Origin of the API. Empty means same origin (Vite proxy in development, reverse proxy in production). */
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+import { session } from '../auth/session';
+import { API_BASE_URL } from './config';
+
+export { API_BASE_URL };
 
 /** Error raised for any non-2xx response; carries the server's ProblemDetails when present. */
 export class ApiError extends Error {
   readonly status: number;
   readonly problem: ProblemDetails | null;
 
-  constructor(status: number, problem: ProblemDetails | null, fallback: string) {
-    super(ApiError.describe(problem) ?? fallback);
+  constructor(status: number, problem: ProblemDetails | null, fallback: string, retryAfterSeconds?: number) {
+    super(ApiError.localize(status, retryAfterSeconds) ?? ApiError.describe(problem) ?? fallback);
     this.name = 'ApiError';
     this.status = status;
     this.problem = problem;
+  }
+
+  /** Turkish messages for the security responses the UI must explain. */
+  private static localize(status: number, retryAfterSeconds?: number): string | null {
+    switch (status) {
+      case 401:
+        return 'Oturumunuzun süresi doldu. Lütfen yeniden oturum açın.';
+      case 403:
+        return 'Bu işlem için yetkiniz yok. Yalnızca iş akışının sahibi veya bir Admin karar verebilir; API anahtarlarını yalnızca Admin değiştirebilir.';
+      case 429:
+        return retryAfterSeconds
+          ? `Çok fazla istek gönderildi. ${String(retryAfterSeconds)} sn sonra tekrar deneyin.`
+          : 'Çok fazla istek gönderildi. Biraz sonra tekrar deneyin.';
+      default:
+        return null;
+    }
   }
 
   private static describe(problem: ProblemDetails | null): string | null {
@@ -37,11 +55,15 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal, isRetry = false): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
   if (init.body !== undefined) {
     headers.set('Content-Type', 'application/json');
+  }
+  const token = await session.getAccessToken();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
   }
 
   let response: Response;
@@ -54,13 +76,26 @@ async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSi
     throw new ApiError(0, null, 'API sunucusuna ulaşılamadı. Backend çalışıyor mu?');
   }
 
+  if (response.status === 401 && !isRetry) {
+    // The token expired or the server rotated its key: renew once (demo sessions) and replay.
+    if (await session.renewAfterUnauthorized()) {
+      return request<T>(path, init, signal, true);
+    }
+  }
+
   if (!response.ok) {
     let problem: ProblemDetails | null = null;
     const contentType = response.headers.get('Content-Type') ?? '';
     if (contentType.includes('json')) {
       problem = (await response.json().catch(() => null)) as ProblemDetails | null;
     }
-    throw new ApiError(response.status, problem, `İstek başarısız oldu (HTTP ${response.status}).`);
+    const retryAfter = Number.parseInt(response.headers.get('Retry-After') ?? '', 10);
+    throw new ApiError(
+      response.status,
+      problem,
+      `İstek başarısız oldu (HTTP ${String(response.status)}).`,
+      Number.isFinite(retryAfter) ? retryAfter : undefined,
+    );
   }
 
   if (response.status === 202 || response.status === 204) {

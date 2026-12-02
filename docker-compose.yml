@@ -16,11 +16,21 @@ services:
       Llm__Anthropic__ApiKey: ${ANTHROPIC_API_KEY:-}
       Llm__Mock__LatencyMultiplier: ${MOCK_LATENCY_MULTIPLIER:-1.0}
       Worker__MaxConcurrency: ${WORKER_MAX_CONCURRENCY:-2}
+      # Demo mode: the UI signs in with one click (POST /api/auth/demo-token). Turn it off for
+      # anything other than a demo; then sign in with a token from your identity setup or an API key.
+      Auth__DemoTokens__Enabled: ${AUTH_DEMO_TOKENS:-true}
+      # Optional HMAC secret (>= 32 bytes). Empty: a key is generated once into the data volume.
+      Auth__Jwt__SigningKey: ${JWT_SIGNING_KEY:-}
+      RateLimiting__WorkflowCreatesPerMinute: ${RATE_LIMIT_WORKFLOWS_PER_MINUTE:-10}
+      RateLimiting__ApiPermitsPerMinute: ${RATE_LIMIT_API_PER_MINUTE:-300}
+      # nginx is the only hop in front of the API; trust its X-Forwarded-For for per-IP limits.
+      ReverseProxy__TrustForwardedHeaders: "true"
     volumes:
       - orchestrator-data:/app/data
     ports:
-      # Direct API access (REST + /health); the UI goes through the web container.
-      - "${API_PORT:-5080}:8080"
+      # Direct API access (REST + /health, Swagger in Development) for this machine only; the UI and
+      # remote clients go through the web container, so forwarded headers cannot be spoofed.
+      - "127.0.0.1:${API_PORT:-5080}:8080"
     restart: unless-stopped
 
   web:

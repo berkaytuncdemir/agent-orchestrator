@@ -1,16 +1,24 @@
+using System.Net.Http.Headers;
+using AgentOrchestrator.Api.Security;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AgentOrchestrator.IntegrationTests;
 
 /// <summary>
 /// Hosts the real API (EF Core + SQLite file, Channel queue, background worker, SignalR) with an
 /// instant, deterministic simulation provider. Each factory gets its own database file.
+/// Clients from <see cref="WebApplicationFactory{TEntryPoint}.CreateClient()"/> are signed in as
+/// <see cref="DefaultUserId"/> (Operator); use the helpers below for other callers.
 /// </summary>
 public sealed class OrchestratorApiFactory : WebApplicationFactory<Program>
 {
+    public const string DefaultUserId = "test-operator";
+    public const string TestSigningKey = "integration-tests-signing-key-0123456789-abcdefghijklmnop";
+
     private readonly string _databasePath = Path.Combine(Path.GetTempPath(), $"orchestrator-tests-{Guid.NewGuid():N}.db");
     private readonly Dictionary<string, string?> _overrides;
 
@@ -32,6 +40,11 @@ public sealed class OrchestratorApiFactory : WebApplicationFactory<Program>
             ["Llm:OpenAI:ApiKey"] = string.Empty,
             ["Llm:Anthropic:ApiKey"] = string.Empty,
             ["Orchestrator:HumanApprovalTimeout"] = "00:01:00",
+            ["Auth:Jwt:SigningKey"] = TestSigningKey,
+            ["Auth:DemoTokens:Enabled"] = "true",
+            ["RateLimiting:ApiPermitsPerMinute"] = "100000",
+            ["RateLimiting:WorkflowCreatesPerMinute"] = "100000",
+            ["RateLimiting:AuthPermitsPerMinute"] = "100000",
         };
 
         foreach (var (key, value) in overrides)
@@ -47,6 +60,33 @@ public sealed class OrchestratorApiFactory : WebApplicationFactory<Program>
     {
         ArgumentNullException.ThrowIfNull(overrides);
         return new OrchestratorApiFactory(overrides);
+    }
+
+    /// <summary>Issues a valid access token for any user and role.</summary>
+    public string IssueToken(string userId, string role) =>
+        Services.GetRequiredService<IAccessTokenIssuer>().Issue(userId, userId, role, "jwt").Token;
+
+    /// <summary>A client signed in as <paramref name="userId"/> with <paramref name="role"/>.</summary>
+    public HttpClient CreateClientFor(string userId, string role)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", IssueToken(userId, role));
+        return client;
+    }
+
+    /// <summary>A client without credentials.</summary>
+    public HttpClient CreateAnonymousClient()
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = null;
+        return client;
+    }
+
+    protected override void ConfigureClient(HttpClient client)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        base.ConfigureClient(client);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", IssueToken(DefaultUserId, AppRoles.Operator));
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)

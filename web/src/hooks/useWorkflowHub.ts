@@ -3,12 +3,14 @@ import {
   HubConnection,
   HubConnectionBuilder,
   HubConnectionState,
+  HttpError,
   LogLevel,
   type IRetryPolicy,
   type RetryContext,
 } from '@microsoft/signalr';
 import { API_BASE_URL, ApiError, api, fetchMessagesSince } from '../api/client';
 import { TERMINAL_WORKFLOW_STATUSES, type WorkflowEvent } from '../api/types';
+import { session } from '../auth/session';
 import { initialWorkflowState, workflowReducer, type WorkflowState } from '../state/workflowReducer';
 
 export const HUB_PATH = '/hubs/workflows';
@@ -32,9 +34,15 @@ const RETRY_DELAYS_MS = [0, 1_000, 2_000, 5_000, 10_000, 15_000, 30_000];
 const DIRECTORY_EVENTS = new Set<WorkflowEvent['type']>(['workflow.created', 'workflow.status_changed']);
 const DEDUPE_WINDOW = 256;
 
+const isUnauthorized = (error: unknown): boolean => error instanceof HttpError && error.statusCode === 401;
+
 /** Retries forever with capped exponential steps and jitter, so the dashboard never gives up. */
 const foreverRetryPolicy: IRetryPolicy = {
   nextRetryDelayInMilliseconds(context: RetryContext): number {
+    if (isUnauthorized(context.retryReason)) {
+      // The next attempt's accessTokenFactory waits for this renewal.
+      void session.renewAfterUnauthorized();
+    }
     const index = Math.min(context.previousRetryCount, RETRY_DELAYS_MS.length - 1);
     const base = RETRY_DELAYS_MS[index] ?? 30_000;
     return base + Math.floor(Math.random() * 500);
@@ -51,6 +59,9 @@ function describe(error: unknown): string {
 /**
  * Live view of one workflow over SignalR (`/hubs/workflows`).
  *
+ * - `authKey` identifies the signed-in user; the hub only connects while it is set and reconnects
+ *   with a fresh access token whenever it changes. The token travels as `access_token`, because
+ *   browsers cannot add headers to WebSocket requests.
  * - The connection reconnects automatically and indefinitely; an initial start failure is retried too.
  * - On every (re)connect the client re-joins its groups (group membership is per connection) and
  *   catches up over REST: the workflow snapshot plus `/messages?afterSequence=<last applied>`.
@@ -58,7 +69,7 @@ function describe(error: unknown): string {
  * - Lifecycle and approval events are delivered through both the workflow and the "all" group, so
  *   events are de-duplicated by content.
  */
-export function useWorkflowHub(workflowId: string | null): WorkflowHub {
+export function useWorkflowHub(workflowId: string | null, authKey: string | null): WorkflowHub {
   const [state, dispatch] = useReducer(workflowReducer, initialWorkflowState);
   const [status, setStatus] = useState<HubStatus>('connecting');
   const [syncing, setSyncing] = useState(false);
@@ -137,8 +148,12 @@ export function useWorkflowHub(workflowId: string | null): WorkflowHub {
     [sync],
   );
 
-  // Connection lifecycle: created once per mount so React StrictMode's double effect is safe.
+  // Connection lifecycle: one connection per signed-in user; StrictMode's double effect is safe.
   useEffect(() => {
+    if (!authKey) {
+      setStatus('disconnected');
+      return;
+    }
     // Read through a function so TypeScript does not narrow the flag across awaits.
     const lifecycle = { disposed: false };
     const isDisposed = (): boolean => lifecycle.disposed;
@@ -146,7 +161,9 @@ export function useWorkflowHub(workflowId: string | null): WorkflowHub {
     let attempt = 0;
 
     const connection = new HubConnectionBuilder()
-      .withUrl(`${API_BASE_URL}${HUB_PATH}`)
+      .withUrl(`${API_BASE_URL}${HUB_PATH}`, {
+        accessTokenFactory: async () => (await session.getAccessToken()) ?? '',
+      })
       .withAutomaticReconnect(foreverRetryPolicy)
       .configureLogging(import.meta.env.DEV ? LogLevel.Warning : LogLevel.Error)
       .build();
@@ -223,6 +240,9 @@ export function useWorkflowHub(workflowId: string | null): WorkflowHub {
           setSyncError(describe(error));
           return;
         }
+        if (isUnauthorized(error)) {
+          await session.renewAfterUnauthorized();
+        }
         const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)] ?? 30_000;
         attempt += 1;
         setStatus('disconnected');
@@ -256,7 +276,7 @@ export function useWorkflowHub(workflowId: string | null): WorkflowHub {
         stop();
       }
     };
-  }, [joinGroups, sync]);
+  }, [authKey, joinGroups, sync]);
 
   // Selection: move the workflow-group subscription and load a fresh snapshot.
   useEffect(() => {

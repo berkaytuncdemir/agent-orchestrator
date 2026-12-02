@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Loader2, OctagonX, RotateCcw } from 'lucide-react';
+import { Check, Loader2, Lock, OctagonX, RotateCcw } from 'lucide-react';
 import type { HumanDecision } from '../../api/types';
 
 /** Resolves to true when the API accepted the decision. */
@@ -11,12 +11,29 @@ interface DecisionControlsProps {
   /** Called after a decision was accepted by the API. */
   onDecided?: () => void;
   autoFocus?: boolean;
+  /** When set, the caller may not decide (not the owner, not an Admin); explains why instead. */
+  lockedReason?: string | null;
 }
 
 /** Approve / Revise (feedback required) / Abort controls for a step awaiting human approval. */
-export function DecisionControls({ stepId, onDecision, onDecided, autoFocus = false }: DecisionControlsProps) {
+export function DecisionControls({
+  stepId,
+  onDecision,
+  onDecided,
+  autoFocus = false,
+  lockedReason = null,
+}: DecisionControlsProps) {
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState<HumanDecision | null>(null);
+
+  if (lockedReason) {
+    return (
+      <p className="flex items-start gap-2 rounded-lg border border-surface-600 bg-surface-950 px-3 py-2.5 text-sm text-slate-400">
+        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden />
+        {lockedReason}
+      </p>
+    );
+  }
 
   const submit = async (decision: HumanDecision): Promise<void> => {
     setBusy(decision);
