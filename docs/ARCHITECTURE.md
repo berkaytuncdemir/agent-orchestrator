@@ -1,6 +1,6 @@
 # Mimari: Çok Ajanlı Otonom İş Akışı ve Görev Orkestratörü
 
-> Durum: **Faz 4 tamamlandı.** Proje bitti: backend, React arayüzü (canlı kanvas, terminal, analitik, geçmiş, onay modalı) ve tek komutla Docker kurulumu. İngilizce tanıtım için kökteki [`README.md`](../README.md) dosyasına bakın.
+> Durum: **Faz 5 tamamlandı.** Backend, React arayüzü (canlı kanvas, terminal, analitik, geçmiş, onay modalı), tek komutla Docker kurulumu, kimlik doğrulama / RBAC / hız sınırlama, SQLite dayanıklılığı ve GitHub Actions CI. İngilizce tanıtım için kökteki [`README.md`](../README.md) dosyasına bakın.
 
 ## 1. Sistem özeti
 
@@ -226,8 +226,8 @@ agent-orchestrator/
 │       ├── Contracts/ · Extensions/ # istek sözleşmeleri, JSON/CORS/Swagger kurulumu
 │       └── Program.cs · appsettings.json · Dockerfile
 ├── tests/
-│   ├── AgentOrchestrator.UnitTests/        # Domain, parser, motor, servis, sağlayıcı testleri (67 test)
-│   └── AgentOrchestrator.IntegrationTests/ # WebApplicationFactory + gerçek SQLite + SignalR (11 test)
+│   ├── AgentOrchestrator.UnitTests/        # Domain, parser, motor, servis, sağlayıcı, SQLite retry testleri (75 test)
+│   └── AgentOrchestrator.IntegrationTests/ # WebApplicationFactory + gerçek SQLite + SignalR + güvenlik + yarış koşulları (30 test)
 ├── web/                             # React 18 + TS + Vite + Tailwind + @xyflow/react
 │   ├── package.json · vite.config.ts (dev proxy → :5080) · tailwind.config.js · eslint.config.js
 │   ├── Dockerfile · nginx.conf      # node build → nginx; /api, /health, /hubs (WebSocket) proxy
@@ -250,7 +250,7 @@ agent-orchestrator/
 
 ```bash
 dotnet build -c Release   # 0 uyarı, 0 hata (TreatWarningsAsErrors açık)
-dotnet test               # 67 birim + 11 entegrasyon testi geçiyor
+dotnet test               # 75 birim + 30 entegrasyon testi geçiyor
 ```
 
 Motor testleri gerçek DI grafiğini (`AddApplication`) bellek içi portlarla kurar ve şunları uçtan uca doğrular: mutlu yol, Critic revizyon döngüsü, devre kesicinin iki politikası, bozuk JSON onarımı, insan onayıyla revize + onay, insan iptali, onay beklerken iptal ve onay zaman aşımı.
@@ -324,3 +324,62 @@ docker compose up --build        # UI: http://localhost:8080 · API: http://loca
 - `docker-compose.yml`: web servisi api `service_healthy` olana kadar bekler; anahtarlar ve ayarlar `.env` üzerinden geçer.
 
 Doğrulama: iki imaj derlendi, iki konteyner de healthy; tarayıcı E2E testi nginx üzerinden SignalR'ın WebSocket kullandığını, iki onaylı tam akışı, api konteyneri yeniden oluşturulduktan sonra otomatik yeniden bağlanmayı ve geçmişten geri yüklemeyi doğruladı (konsol hatası yok).
+
+## 14. Güvenlik, dayanıklılık ve CI (Faz 5)
+
+```mermaid
+flowchart LR
+    REQ[İstek] --> SCHEME{X-Api-Key var mı?}
+    SCHEME -- evet --> AK[ApiKeyAuthenticationHandler<br/>SHA-256 + sabit zamanlı karşılaştırma]
+    SCHEME -- hayır --> JWT[JwtBearer<br/>HS256 · issuer · audience · süre]
+    AK --> AUTHZ[Yetkilendirme politikaları<br/>operator · admin · fallback: oturum zorunlu]
+    JWT --> AUTHZ
+    AUTHZ --> RL[Rate limiter<br/>kullanıcı / IP bölümlü]
+    RL --> CTRL[Controller] --> SVC[WorkflowService<br/>ICurrentUser + CanBeSteeredBy]
+```
+
+**Kimlik doğrulama.**
+- Tek bir policy scheme, `X-Api-Key` başlığı varsa API anahtarı işleyicisini, yoksa JWT bearer'ı seçer.
+- Token claim'leri: `sub`, `name`, `role`, `auth_method`.
+- SignalR için token `/hubs` altında `access_token` sorgu parametresiyle okunur; nginx erişim logları sorgu dizesini yazmaz.
+- İmza anahtarı `Auth:Jwt:SigningKey` ile verilir; en az 32 bayt olduğu açılışta doğrulanır. Verilmezse 512 bitlik anahtar bir kez üretilir ve `data/jwt-signing.key` dosyasına 0600 izniyle yazılır.
+- `POST /api/auth/demo-token` yalnızca `Auth:DemoTokens:Enabled=true` iken çalışır: Development'ta ve docker-compose demosunda açık, varsayılan olarak kapalıdır.
+
+**Yetkilendirme.**
+- `operator` politikası Operator veya Admin, `admin` politikası yalnızca Admin ister.
+- Fallback politikası, özniteliği unutulmuş her uç noktada oturum ister: hata durumunda kapalı kalır.
+- Sağlayıcı anahtarlarını yalnızca Admin değiştirebilir.
+- İş akışı sahipliği domain kuralıdır: `WorkflowRun.CreatedBy` alanı (migration `AddWorkflowOwner`) ve `CanBeSteeredBy(userId, isAdmin)`.
+- `WorkflowService`, `ICurrentUser` portu üzerinden onay, revize, abort ve iptalde sahipliği denetler; ihlal `ForbiddenException` → 403 döner. API katmanı bu portu `HttpContextCurrentUser` ile uygular; arka plan işçisi anonimdir.
+
+**Hız sınırlama.**
+
+| Politika | Uygulandığı yer | Varsayılan |
+|---|---|---|
+| `workflow-create` (kayan pencere) | `POST /api/workflows` | 10 / dk |
+| `api` (sabit pencere) | diğer REST çağrıları | 300 / dk |
+| `auth` (IP başına) | `/api/auth/config`, `/api/auth/demo-token` | 20 / dk |
+
+- Bölümleme oturum açmış kullanıcıya göre yapılır, anonim çağrılarda IP'ye göre.
+- Reddedilen istek 429 ProblemDetails ve `Retry-After` alır.
+- Docker'da `ReverseProxy:TrustForwardedHeaders` tek bir proxy adımına güvenir; API portu yalnızca localhost'a açıktır.
+
+**SQLite dayanıklılığı.**
+- **Bağlantı ayarları.** `SqlitePragmaInterceptor` her bağlantıda `busy_timeout` (5 sn), `foreign_keys=ON` ve `synchronous=NORMAL` uygular. `DatabaseInitializer` veritabanını WAL moduna alır.
+- **Yeniden deneme.** `SqliteRetryingExecutionStrategy`, beklemeyle çözülemeyen `SQLITE_BUSY` / `SQLITE_LOCKED` hatalarında işlemi üstel geri çekilme ve jitter ile yeniden oynatır. SaveChanges kendi transaction'ında çalıştığı için bu yeniden oynatma atomiktir.
+- **İyimser eşzamanlılık.** Bu çatışmalar körlemesine yeniden denenmez; kayıp güncelleme olmaması için böyledir.
+  - `AppDbContext`, `IUnitOfWork.SaveChangesAsync` içinde `DbUpdateConcurrencyException` hatasını `ConcurrencyConflictException` hatasına çevirir (409). Böylece Application katmanı EF Core'a bağımlı olmaz.
+  - İşçiyle yarışan bir iptal, kaybettiğinde çalışan motorun token'ına devredilir.
+  - Yarışı kaybeden motor, kalıcı (daha yeni) durumu korur.
+
+**Yarış koşulu testleri** (`ConcurrencyTests`, `SecurityTests`):
+- Aynı adıma eşzamanlı 8 onay isteğinden tam olarak biri 202, diğerleri 409 alır.
+- Eşzamanlı onay ve iptal, 3 turda da tek ve tutarlı bir terminal duruma varır.
+- Başka bir bağlantının kilitlediği veritabanında yazma başarısız olmaz, kilidin bırakılmasını bekler.
+- 30 paralel yazıcının hiçbiri `SQLITE_BUSY` görmez.
+- Yetkisiz anahtar değişikliği ve başkasının iş akışını yönetme 401/403 döner.
+
+**CI** (`.github/workflows/ci.yml`, her push ve PR'da):
+- **backend:** Release derlemesi (uyarılar hata) ve tüm testler.
+- **frontend:** `npm ci`, lint ve build.
+- **docker:** `docker compose build` ve `up --wait`, ardından nginx üzerinden duman testi: health, 401, demo girişi, Operator için 403 ve onaya kadar ilerleyen bir iş akışı.
