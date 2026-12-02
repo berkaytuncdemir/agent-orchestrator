@@ -80,6 +80,7 @@ public sealed class WorkflowEngine : IWorkflowEngine
         using var scope = _logger.BeginScope(new Dictionary<string, object> { ["WorkflowRunId"] = workflowRunId });
         var runtime = new AgentRuntime(run.Provider, run.Model);
         var token = lease.Token;
+        var commitFinalState = true;
 
         try
         {
@@ -110,6 +111,14 @@ public sealed class WorkflowEngine : IWorkflowEngine
                 _logger.LogInformation("Workflow {WorkflowRunId} cancelled: {Reason}", run.Id, reason);
             }
         }
+        catch (ConcurrencyConflictException ex)
+        {
+            // Another writer (for example a cancellation of a run that had not started yet) saved
+            // first. The stored state is newer than this in-memory aggregate, so it wins: writing
+            // again would only repeat the conflict or overwrite a legitimate change.
+            commitFinalState = false;
+            _logger.LogWarning(ex, "Workflow {WorkflowRunId} was modified concurrently; keeping the stored state", run.Id);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Workflow {WorkflowRunId} failed", run.Id);
@@ -121,7 +130,10 @@ public sealed class WorkflowEngine : IWorkflowEngine
         }
         finally
         {
-            await CommitAsync(run, CancellationToken.None).ConfigureAwait(false);
+            if (commitFinalState)
+            {
+                await CommitAsync(run, CancellationToken.None).ConfigureAwait(false);
+            }
         }
     }
 

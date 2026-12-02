@@ -41,6 +41,7 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
             },
             NotFoundException e => Problem(StatusCodes.Status404NotFound, "Resource not found", e.Message),
             ConflictException e => Problem(StatusCodes.Status409Conflict, "Conflict with current state", e.Message),
+            ConcurrencyConflictException e => Problem(StatusCodes.Status409Conflict, "Concurrent modification", e.Message),
             InvalidStateTransitionException e => Problem(StatusCodes.Status409Conflict, "Invalid state transition", e.Message),
             DbUpdateConcurrencyException => Problem(StatusCodes.Status409Conflict, "Concurrent modification", "The workflow was modified concurrently. Reload and retry."),
             DomainException e => Problem(StatusCodes.Status422UnprocessableEntity, "Business rule violated", e.Message),

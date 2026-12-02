@@ -38,10 +38,15 @@ public static class DependencyInjection
         // Persistence. The connection string is resolved from the final IConfiguration when the
         // context is built, so configuration sources added after registration (tests, hosting
         // overrides) are honoured.
+        services.AddSingleton<SqlitePragmaInterceptor>();
         services.AddDbContext<AppDbContext>((sp, options) =>
         {
             var connectionString = sp.GetRequiredService<IConfiguration>().GetConnectionString(ConnectionStringName) ?? DefaultConnectionString;
-            options.UseSqlite(connectionString, sqlite => sqlite.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName));
+            var database = sp.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+            options.UseSqlite(connectionString, sqlite => sqlite
+                .MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)
+                .ExecutionStrategy(dependencies => new SqliteRetryingExecutionStrategy(dependencies, database.MaxRetryCount, database.MaxRetryDelay)));
+            options.AddInterceptors(sp.GetRequiredService<SqlitePragmaInterceptor>());
         });
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<IWorkflowRunRepository, WorkflowRunRepository>();

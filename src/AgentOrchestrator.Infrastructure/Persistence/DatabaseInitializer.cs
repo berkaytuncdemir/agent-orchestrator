@@ -38,6 +38,12 @@ internal sealed class DatabaseInitializer : IHostedService
             _logger.LogInformation("Database ready ({Count} migration(s) applied)", pending.Count);
         }
 
+        if (_options.UseWriteAheadLog)
+        {
+            // Persistent per database file: readers stop blocking the writer and vice versa.
+            await context.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = WAL;", cancellationToken).ConfigureAwait(false);
+        }
+
         if (_options.RecoverOnStartup)
         {
             var service = scope.ServiceProvider.GetRequiredService<IWorkflowService>();

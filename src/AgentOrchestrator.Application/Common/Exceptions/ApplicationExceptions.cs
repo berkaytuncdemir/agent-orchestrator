@@ -44,3 +44,15 @@ public sealed class RequestValidationException : OrchestratorApplicationExceptio
 
     public IReadOnlyDictionary<string, string[]> Errors { get; }
 }
+
+/// <summary>
+/// Maps to HTTP 409: another writer changed the aggregate first (optimistic concurrency token).
+/// Raised by the persistence adapter so the application never depends on EF Core types.
+/// </summary>
+public sealed class ConcurrencyConflictException : OrchestratorApplicationException
+{
+    public ConcurrencyConflictException(string message, Exception? innerException = null)
+        : base(message, innerException)
+    {
+    }
+}
