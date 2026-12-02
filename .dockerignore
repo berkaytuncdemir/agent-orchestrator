@@ -1,0 +1,17 @@
+**/bin/
+**/obj/
+**/TestResults/
+**/node_modules/
+**/dist/
+**/data/
+**/*.db
+**/*.db-shm
+**/*.db-wal
+.git/
+.vs/
+.vscode/
+.idea/
+docs/
+tests/
+web/
+.env

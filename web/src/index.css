@@ -1,0 +1,81 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #2a3342 transparent;
+  }
+}
+
+/* React Flow dark theme overrides */
+.react-flow {
+  --xy-background-color: #07090d;
+  --xy-edge-stroke: #334155;
+  --xy-controls-button-background-color: #10141c;
+  --xy-controls-button-background-color-hover: #1e2531;
+  --xy-controls-button-color: #94a3b8;
+  --xy-controls-button-color-hover: #e2e8f0;
+  --xy-controls-button-border-color: #2a3342;
+  --xy-minimap-background-color: #0b0e14;
+  --xy-node-boxshadow-selected: none;
+}
+
+.react-flow__attribution {
+  background: transparent !important;
+  opacity: 0.35;
+}
+
+.react-flow__attribution a {
+  color: #64748b !important;
+}
+
+.react-flow__node-agent {
+  cursor: pointer;
+}
+
+.react-flow__node-agent.selected > div {
+  box-shadow:
+    0 0 0 1px rgba(56, 189, 248, 0.8),
+    0 0 24px 2px rgba(56, 189, 248, 0.25);
+}
+
+/* Marching dashes on edges that are currently carrying work. */
+.edge-flow-dash {
+  stroke-dasharray: 6 10;
+  animation: edge-dash 0.9s linear infinite;
+}
+
+.edge-particle {
+  filter: drop-shadow(0 0 4px currentColor);
+}
+
+@keyframes edge-dash {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edge-flow-dash,
+  .animate-node-glow,
+  .animate-pulse,
+  .animate-bounce {
+    animation: none !important;
+  }
+
+  .edge-particle {
+    display: none;
+  }
+}

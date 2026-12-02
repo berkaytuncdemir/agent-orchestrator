@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>AgentOrchestrator.Api</RootNamespace>
+    <AssemblyName>AgentOrchestrator.Api</AssemblyName>
+    <UserSecretsId>agent-orchestrator-api</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentOrchestrator.Application\AgentOrchestrator.Application.csproj" />
+    <ProjectReference Include="..\AgentOrchestrator.Infrastructure\AgentOrchestrator.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="6.9.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentOrchestrator.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>AgentOrchestrator.Domain</RootNamespace>
+    <AssemblyName>AgentOrchestrator.Domain</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentOrchestrator.UnitTests" />
+  </ItemGroup>
+
+</Project>

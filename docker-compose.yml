@@ -1,0 +1,38 @@
+# One-command stack: docker compose up --build  →  http://localhost:8080
+# Real LLM providers are optional; without keys every workflow runs on the built-in Mock provider.
+
+name: agent-orchestrator
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: src/AgentOrchestrator.Api/Dockerfile
+    image: agent-orchestrator-api:latest
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Keys stay in memory only: never persisted, logged or returned by the API.
+      Llm__OpenAI__ApiKey: ${OPENAI_API_KEY:-}
+      Llm__Anthropic__ApiKey: ${ANTHROPIC_API_KEY:-}
+      Llm__Mock__LatencyMultiplier: ${MOCK_LATENCY_MULTIPLIER:-1.0}
+      Worker__MaxConcurrency: ${WORKER_MAX_CONCURRENCY:-2}
+    volumes:
+      - orchestrator-data:/app/data
+    ports:
+      # Direct API access (REST + /health); the UI goes through the web container.
+      - "${API_PORT:-5080}:8080"
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+    image: agent-orchestrator-web:latest
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    restart: unless-stopped
+
+volumes:
+  orchestrator-data:
