@@ -1,6 +1,6 @@
 # Agent Orchestrator
 
-[![CI](https://github.com/byberkaywinner-sudo/agent-orchestrator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/byberkaywinner-sudo/agent-orchestrator/actions/workflows/ci.yml)
+[![CI](https://github.com/berkaytuncdemir/agent-orchestrator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/berkaytuncdemir/agent-orchestrator/actions/workflows/ci.yml)
 ![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-149ECA?logo=react&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-75%20unit%20%2B%2030%20integration-2ea44f)
@@ -30,10 +30,10 @@ Every thought, handoff, review, token and millisecond streams live to a React Fl
 | | |
 |---|---|
 | **Clean Architecture** | Domain → Application → Infrastructure → API, with dependencies pointing inward only. The domain is plain C# with zero packages. The application layer sees the outside world only through ports (`IWorkflowRunRepository`, `IWorkflowQueue`, `ILlmProviderResolver`, …). |
-| **Explicit state machines** | A generic, immutable, thread-safe `StateMachineDefinition<TState, TTrigger, TContext>` with guarded transitions drives both the `WorkflowRun` aggregate and each `AgentStep`. Illegal transitions are impossible rather than merely discouraged. |
+| **Explicit state machines** | A generic, immutable, thread-safe `StateMachineDefinition<TState, TTrigger, TContext>` with guarded transitions drives both the `WorkflowRun` aggregate and each `AgentStep`. Status has a private setter and changes only through `Definition.Fire`, so an illegal transition is rejected at one place in the domain with an `InvalidStateTransitionException`. |
 | **Circuit breaker on revision loops** | Critic ↔ worker loops are bounded twice: by a state-machine guard (`RevisionCount < MaxRevisions`) and by a domain invariant. When the budget runs out, a policy decides what happens: `AcceptLastOutput`, `EscalateToHuman` or `FailWorkflow`. |
 | **Race-free human approval gate** | The engine opens an approval ticket *before* it publishes the paused state. A decision that arrives in the same millisecond as the pause event can never be lost. The API forwards decisions to the engine and never writes to the aggregate, so the engine stays its single owner. |
-| **SignalR reconnect sync** | The client retries forever. On every (re)connect it re-joins its groups, fetches a REST snapshot plus `/messages?afterSequence=N`, and buffers live events during the catch-up before replaying them. An idempotent reducer plus a dedupe window mean a backend restart in the middle of a run is invisible to the user. |
+| **SignalR reconnect sync** | The client retries forever. On every (re)connect it re-joins its groups, fetches a REST snapshot plus `/messages?afterSequence=N`, and buffers live events during the catch-up before replaying them. An idempotent reducer plus a dedupe window mean a dropped connection, or a client reconnecting after a backend restart, converges to the persisted state without duplicates. Runs that were mid-execution during a backend restart are marked `Failed` by startup recovery; they do not resume. |
 | **Structured outputs** | Every agent answers in a strict JSON schema (`execution_plan`, `agent_work_output`, `review_result`, `final_report`). Invalid responses are fed back to the model in a bounded repair loop. |
 | **Hybrid LLM providers** | OpenAI and Anthropic are supported through runtime-settable API keys, which are kept in memory only: never persisted, logged or returned. Without keys, a realistic **Mock** provider simulates latency, token usage, Critic rejections and rich Markdown output, so the whole system runs offline. |
 | **Durable and recoverable** | EF Core + SQLite with an optimistic concurrency token. Migrations and recovery of interrupted runs happen at startup, and graceful shutdown cancels in-flight runs cleanly. |
@@ -298,6 +298,14 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on 
 - **frontend**: `npm ci`, lint and build.
 - **docker**: `docker compose build`, `up --wait`, then a smoke test through nginx that checks health, `401` without a token, a demo sign-in, `403` for an Operator on provider keys, and a workflow that runs to its first approval.
 
+## Design decisions
+
+Architecture Decision Records in [`docs/adr/`](docs/adr/) (see also [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)):
+
+- [ADR 001: One immutable, generic state machine definition at the domain layer](docs/adr/001-immutable-generic-state-machine.md)
+- [ADR 002: Race-free human approval gate](docs/adr/002-race-free-human-approval-gate.md)
+- [ADR 003: SQLite in WAL mode with optimistic concurrency, and SignalR catch-up sync](docs/adr/003-sqlite-wal-and-signalr-catchup-sync.md)
+
 ## Project structure
 
 ```text
@@ -330,3 +338,7 @@ agent-orchestrator/
 ├── docker-compose.yml
 └── .env.example
 ```
+
+## License
+
+[MIT](LICENSE) © 2026 İbrahim Berkay Tunçdemir
